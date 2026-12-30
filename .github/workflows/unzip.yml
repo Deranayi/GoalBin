@@ -14,7 +14,7 @@ jobs:
 
       - name: Extract ZIP
         run: |
-          unzip -o GoalBin-fixed-release-signing.zip -d .
+          unzip -o GoalBin-fixed-release-signing-2.zip -d .
 
       - name: Commit extracted files
         run: |
