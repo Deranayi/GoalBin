@@ -1,0 +1,81 @@
+{
+  "entities": {
+    "BetSlip": {
+      "title": "BetSlip",
+      "description": "User-saved or AI-generated betting slip with up to 10 selections, odds, stake, and settlement tracking.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "title": { "type": "string", "description": "Display title for the betting slip." },
+        "category": { "type": "string", "enum": ["SAFE", "MEDIUM", "HIGH_RISK", "MANUAL"], "description": "Risk classification of the slip." },
+        "stake": { "type": "number", "description": "Wager stake amount." },
+        "combinedOdds": { "type": "number", "description": "Product of decimal odds for active selections." },
+        "estimatedProbability": { "type": "number", "description": "Combined AI estimated probability (0-100)." },
+        "potentialReturn": { "type": "number", "description": "stake * combinedOdds." },
+        "actualProfitLoss": { "type": "number", "description": "Settled profit or loss amount." },
+        "status": { "type": "string", "enum": ["PENDING", "WON", "LOST", "VOID"], "description": "Lifecycle status of the slip." },
+        "notes": { "type": "string", "description": "Optional analytical notes." },
+        "selections": { "type": "array", "description": "Bounded list (max 10) of selection maps." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "category", "stake", "combinedOdds", "estimatedProbability", "potentialReturn", "status", "selections", "createdAt", "updatedAt"]
+    },
+    "SavedPrediction": {
+      "title": "SavedPrediction",
+      "description": "Immutable pre-match AI prediction snapshot compared against actual result once settled.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "matchId": { "type": "string", "description": "Provider match identifier." },
+        "homeTeam": { "type": "string", "description": "Home club name." },
+        "awayTeam": { "type": "string", "description": "Away club name." },
+        "league": { "type": "string", "description": "Competition or league name." },
+        "kickoffDate": { "type": "string", "description": "Match kickoff date string (ISO/UTC)." },
+        "market": { "type": "string", "description": "Betting market name." },
+        "pick": { "type": "string", "description": "Recommended market selection." },
+        "probability": { "type": "number", "description": "AI estimated probability percentage (0-100)." },
+        "confidence": { "type": "number", "description": "Model confidence score (0-100)." },
+        "riskLevel": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH"], "description": "Risk rating." },
+        "fairOdds": { "type": "number", "description": "Fair decimal odds derived from probability." },
+        "bookmakerOdds": { "type": "number", "description": "Optional user-entered or provider bookmaker decimal odds." },
+        "expectedValue": { "type": "number", "description": "Optional EV = (probability/100 * odds) - 1." },
+        "justification": { "type": "string", "description": "Statistical reasoning based on retrieved data." },
+        "actualResult": { "type": "string", "description": "Optional actual match/event outcome." },
+        "outcome": { "type": "string", "enum": ["PENDING", "WON", "LOST", "VOID"], "description": "Verification status once match completes." },
+        "brierScore": { "type": "number", "description": "Optional calibration score (p - y)^2." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "matchId", "homeTeam", "awayTeam", "league", "kickoffDate", "market", "pick", "probability", "confidence", "riskLevel", "fairOdds", "justification", "outcome", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Synced user analytics defaults.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID." },
+        "preferredCurrency": { "type": "string", "description": "Currency symbol or ISO code." },
+        "defaultStake": { "type": "number", "description": "Default stake amount." },
+        "preferredLeague": { "type": "string", "description": "Default league filter." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp written with FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "preferredCurrency", "defaultStake", "preferredLeague", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/bet_slips/{slipId}": {
+      "schema": { "$ref": "#/entities/BetSlip" },
+      "description": "User-owned betting slips and tracking history."
+    },
+    "/users/{userId}/predictions/{predictionId}": {
+      "schema": { "$ref": "#/entities/SavedPrediction" },
+      "description": "User-owned immutable pre-match AI prediction log and calibration records."
+    },
+    "/users/{userId}/settings/{docId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "User-owned synced analytics preferences."
+    }
+  }
+}

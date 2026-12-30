@@ -1,0 +1,167 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Hardened Global Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidNumber(n) {
+      return n is int || n is float;
+    }
+
+    // --- Validation Helpers ---
+    function isValidBetSlip(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 100 &&
+        data.category in ['SAFE', 'MEDIUM', 'HIGH_RISK', 'MANUAL'] &&
+        isValidNumber(data.stake) && data.stake >= 0 && data.stake <= 1000000 &&
+        isValidNumber(data.combinedOdds) && data.combinedOdds >= 1.0 && data.combinedOdds <= 100000.0 &&
+        isValidNumber(data.estimatedProbability) && data.estimatedProbability >= 0 && data.estimatedProbability <= 100 &&
+        isValidNumber(data.potentialReturn) && data.potentialReturn >= 0 && data.potentialReturn <= 100000000 &&
+        (!('actualProfitLoss' in data) || data.actualProfitLoss == null || (isValidNumber(data.actualProfitLoss) && data.actualProfitLoss >= -1000000 && data.actualProfitLoss <= 100000000)) &&
+        data.status in ['PENDING', 'WON', 'LOST', 'VOID'] &&
+        (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 500)) &&
+        data.selections is list && data.selections.size() <= 10;
+    }
+
+    function isValidPrediction(data, userId) {
+      return data.userId == userId &&
+        data.matchId is string && data.matchId.size() >= 1 && data.matchId.size() <= 80 &&
+        data.homeTeam is string && data.homeTeam.size() >= 1 && data.homeTeam.size() <= 100 &&
+        data.awayTeam is string && data.awayTeam.size() >= 1 && data.awayTeam.size() <= 100 &&
+        data.league is string && data.league.size() >= 1 && data.league.size() <= 100 &&
+        data.kickoffDate is string && data.kickoffDate.size() >= 1 && data.kickoffDate.size() <= 40 &&
+        data.market is string && data.market.size() >= 1 && data.market.size() <= 60 &&
+        data.pick is string && data.pick.size() >= 1 && data.pick.size() <= 100 &&
+        isValidNumber(data.probability) && data.probability >= 0 && data.probability <= 100 &&
+        isValidNumber(data.confidence) && data.confidence >= 0 && data.confidence <= 100 &&
+        data.riskLevel in ['LOW', 'MEDIUM', 'HIGH'] &&
+        isValidNumber(data.fairOdds) && data.fairOdds >= 1.0 && data.fairOdds <= 1000.0 &&
+        (!('bookmakerOdds' in data) || data.bookmakerOdds == null || (isValidNumber(data.bookmakerOdds) && data.bookmakerOdds >= 1.0 && data.bookmakerOdds <= 1000.0)) &&
+        (!('expectedValue' in data) || data.expectedValue == null || (isValidNumber(data.expectedValue) && data.expectedValue >= -1.0 && data.expectedValue <= 100.0)) &&
+        data.justification is string && data.justification.size() <= 600 &&
+        (!('actualResult' in data) || data.actualResult == null || (data.actualResult is string && data.actualResult.size() <= 120)) &&
+        data.outcome in ['PENDING', 'WON', 'LOST', 'VOID'] &&
+        (!('brierScore' in data) || data.brierScore == null || (isValidNumber(data.brierScore) && data.brierScore >= 0.0 && data.brierScore <= 1.0));
+    }
+
+    function isValidUserSettings(data, userId) {
+      return data.userId == userId &&
+        data.preferredCurrency is string && data.preferredCurrency.size() >= 1 && data.preferredCurrency.size() <= 8 &&
+        isValidNumber(data.defaultStake) && data.defaultStake >= 0.1 && data.defaultStake <= 100000 &&
+        data.preferredLeague is string && data.preferredLeague.size() <= 80;
+    }
+
+    // --- User-Scoped Bet Slips ---
+    match /users/{userId}/bet_slips/{slipId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(slipId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(slipId) &&
+        incoming().keys().hasAll(['userId', 'title', 'category', 'stake', 'combinedOdds', 'estimatedProbability', 'potentialReturn', 'status', 'selections', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'title', 'category', 'stake', 'combinedOdds', 'estimatedProbability', 'potentialReturn', 'actualProfitLoss', 'status', 'notes', 'selections', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidBetSlip(incoming(), userId);
+
+      // Action-based update with terminal state locking (PENDING slips may be edited or settled)
+      allow update: if isOwner(userId) &&
+        isValidId(slipId) &&
+        isValidBetSlip(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        existing().status == 'PENDING' && (
+          // Action: Edit pending slip details
+          incoming().diff(existing()).affectedKeys().hasOnly(['title', 'stake', 'combinedOdds', 'estimatedProbability', 'potentialReturn', 'notes', 'selections', 'updatedAt']) ||
+          // Action: Settle slip outcome
+          incoming().diff(existing()).affectedKeys().hasOnly(['status', 'actualProfitLoss', 'selections', 'notes', 'updatedAt'])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(slipId);
+    }
+
+    // --- User-Scoped AI Predictions (Immutable Historical Record) ---
+    match /users/{userId}/predictions/{predictionId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(predictionId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(predictionId) &&
+        incoming().keys().hasAll(['userId', 'matchId', 'homeTeam', 'awayTeam', 'league', 'kickoffDate', 'market', 'pick', 'probability', 'confidence', 'riskLevel', 'fairOdds', 'justification', 'outcome', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'matchId', 'homeTeam', 'awayTeam', 'league', 'kickoffDate', 'market', 'pick', 'probability', 'confidence', 'riskLevel', 'fairOdds', 'bookmakerOdds', 'expectedValue', 'justification', 'actualResult', 'outcome', 'brierScore', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidPrediction(incoming(), userId);
+
+      // Once settled (WON/LOST/VOID), historical predictions cannot be modified.
+      allow update: if isOwner(userId) &&
+        isValidId(predictionId) &&
+        isValidPrediction(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        existing().outcome == 'PENDING' && (
+          // Action: Attach bookmaker odds & EV before kickoff
+          incoming().diff(existing()).affectedKeys().hasOnly(['bookmakerOdds', 'expectedValue', 'updatedAt']) ||
+          // Action: Settle post-match result & Brier score
+          incoming().diff(existing()).affectedKeys().hasOnly(['outcome', 'actualResult', 'brierScore', 'updatedAt'])
+        );
+
+      allow delete: if isOwner(userId) && isValidId(predictionId);
+    }
+
+    // --- User-Scoped Synced Settings ---
+    match /users/{userId}/settings/{docId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(docId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(docId) &&
+        incoming().keys().hasAll(['userId', 'preferredCurrency', 'defaultStake', 'preferredLeague', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['userId', 'preferredCurrency', 'defaultStake', 'preferredLeague', 'createdAt', 'updatedAt']) &&
+        isValidTimestamp(incoming().createdAt) &&
+        isValidTimestamp(incoming().updatedAt) &&
+        isValidUserSettings(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(docId) &&
+        isValidUserSettings(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        isValidTimestamp(incoming().updatedAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['preferredCurrency', 'defaultStake', 'preferredLeague', 'updatedAt']);
+
+      allow delete: if isOwner(userId) && isValidId(docId);
+    }
+  }
+}

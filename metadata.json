@@ -1,0 +1,6 @@
+{
+  "name": "PitchIQ",
+  "description": "AI-powered football prediction, tactical analytics, value detection, and bet slip tracking platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
