@@ -44,32 +44,16 @@ jobs:
 
           echo "Keystore restored successfully"
 
-      - name: Verify Keystore Password
+      - name: Verify Keystore
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-        run: |
-          keytool -list \
-            -keystore my-upload-key.jks \
-            -storepass "$STORE_PASSWORD"
-
-          echo "Keystore password is valid"
-
-      - name: Verify Upload Alias
-        env:
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           keytool -list \
             -keystore my-upload-key.jks \
             -storepass "$STORE_PASSWORD" \
             -alias upload
 
-          echo "Upload alias found"
-
-      - name: Verify Private Key Password
-        env:
-          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
           keytool -certreq \
             -alias upload \
             -keystore my-upload-key.jks \
@@ -78,21 +62,22 @@ jobs:
             -file /tmp/goalbin-test.csr \
             -noprompt
 
-          echo "Private key password verified"
+          echo "Keystore and private key verified"
 
       - name: Build Release APK
         env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle assembleRelease --no-configuration-cache
+          gradle assembleRelease --no-configuration-cache --stacktrace
 
       - name: Verify APK
         run: |
           APK=$(find app/build/outputs/apk/release -type f -name "*.apk" | head -n 1)
 
           if [ -z "$APK" ]; then
-            echo "ERROR: APK was not generated"
+            echo "ERROR: Release APK not found"
             exit 1
           fi
 
