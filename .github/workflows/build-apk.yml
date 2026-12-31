@@ -38,12 +38,28 @@ jobs:
           echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
 
           if [ ! -s my-upload-key.jks ]; then
-            echo "ERROR: Keystore file was not created"
+            echo "ERROR: Keystore file is empty"
             exit 1
           fi
 
-          echo "Keystore successfully restored"
-          ls -l my-upload-key.jks
+          echo "Keystore file restored successfully"
+
+      - name: Verify Keystore Password
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          keytool -list \
+            -keystore my-upload-key.jks \
+            -storepass "$STORE_PASSWORD"
+
+      - name: Verify Upload Alias
+        env:
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+        run: |
+          keytool -list \
+            -keystore my-upload-key.jks \
+            -storepass "$STORE_PASSWORD" \
+            -alias upload
 
       - name: Build Release APK
         env:
@@ -57,11 +73,11 @@ jobs:
           APK=$(find app/build/outputs/apk/release -type f -name "*.apk" | head -n 1)
 
           if [ -z "$APK" ]; then
-            echo "ERROR: Release APK not found"
+            echo "ERROR: APK was not generated"
             exit 1
           fi
 
-          echo "APK generated successfully: $APK"
+          echo "APK generated successfully"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
