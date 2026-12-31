@@ -26,43 +26,52 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Restore Release Keystore
+      - name: Restore Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            echo "ERROR: KEYSTORE_BASE64 is empty"
-            exit 1
-          fi
+          set -e
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$GITHUB_WORKSPACE/my-upload-key.jks"
+          test -s "$GITHUB_WORKSPACE/my-upload-key.jks"
+          echo "Keystore restored"
 
-          echo "$KEYSTORE_BASE64" | base64 --decode > my-upload-key.jks
-
-          if [ ! -s my-upload-key.jks ]; then
-            echo "ERROR: Keystore file is empty"
-            exit 1
-          fi
-
-          echo "Keystore restored successfully"
-
-      - name: Verify Keystore
+      - name: Verify Keystore and Private Key
         env:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -e
+
           keytool -list \
-            -keystore my-upload-key.jks \
+            -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
             -storepass "$STORE_PASSWORD" \
             -alias upload
 
           keytool -certreq \
             -alias upload \
-            -keystore my-upload-key.jks \
+            -keystore "$GITHUB_WORKSPACE/my-upload-key.jks" \
             -storepass "$STORE_PASSWORD" \
             -keypass "$KEY_PASSWORD" \
             -file /tmp/goalbin-test.csr \
             -noprompt
 
-          echo "Keystore and private key verified"
+          echo "Private key verified"
+
+      - name: Check Signing Environment
+        env:
+          KEYSTORE_PATH: ${{ github.workspace }}/my-upload-key.jks
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -e
+
+          echo "Checking signing configuration"
+          test -f "$KEYSTORE_PATH"
+          test -n "$STORE_PASSWORD"
+          test -n "$KEY_PASSWORD"
+
+          echo "KEYSTORE_PATH=$KEYSTORE_PATH"
+          echo "Signing environment is ready"
 
       - name: Build Release APK
         env:
@@ -70,18 +79,23 @@ jobs:
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          gradle assembleRelease --no-configuration-cache --stacktrace
+          gradle :app:assembleRelease \
+            --no-configuration-cache \
+            --stacktrace
 
       - name: Verify APK
         run: |
-          APK=$(find app/build/outputs/apk/release -type f -name "*.apk" | head -n 1)
+          set -e
+
+          APK=$(find app/build/outputs/apk/release \
+            -type f -name "*.apk" | head -n 1)
 
           if [ -z "$APK" ]; then
-            echo "ERROR: Release APK not found"
+            echo "APK not found"
             exit 1
           fi
 
-          echo "APK generated successfully: $APK"
+          echo "APK generated: $APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
